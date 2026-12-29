@@ -1,4 +1,4 @@
-const C='silvester-01a19c1c',CORE=["./","silvestercountdown","silvesterparty","silvestersprueche","silvesterbraeuche","silvester-feuerwerk","neujahrsvorsaetze","silvesterreisen","silvesterurlaub","impressum","style.css?v=f34de177","app.js?v=53b00fb4","seiten.js?v=bc6e4a4d","icon.svg","icon-192.png","manifest.webmanifest"];
+const C='silvester-ca04dbdc',CORE=["./","wie-viele-tage-bis-silvester","silvester-countdown-whatsapp","silvester-countdown-kalender","neujahr-weltweit","silvester-countdown-uhr","impressum","style.css?v=d729d749","app.js?v=9d5b9a2f","seiten.js?v=bc6e4a4d","icon.svg","icon-192.png","manifest.webmanifest"];
 addEventListener('install',e=>{skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))))});
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('silvester-')&&x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET'||u.origin!==location.origin)return;

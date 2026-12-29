@@ -177,10 +177,13 @@ class Fireworks {
 const DW = .66, DG = .05;
 const cellStd = (g, lab) => ({ w: g.v.length * DW + (g.v.length - 1) * DG, d: 1, f: g.label ? lab : 0 });
 /* u = Breiteneinheit, dh = Ziffernhöhe (bis 1,5-fach gestreckt), lh = Höhe der Beschriftung */
+const wideScreen = () => innerWidth > innerHeight;
 function layout(gs, W, H, cell = cellStd, maxStretch = 1.5, gx = .2, gy = .14, lab = .2) {
+  /* Querformat: immer genau eine Zeile. Hochformat: die Anordnung mit den größten Ziffern. */
+  const one = gs.length > 1 && (wideScreen() || W > Math.max(700, H)); if (one && maxStretch === 1.5) maxStretch = 1.8;
   let best = null;
   const cells = gs.map(g => cell(g, lab));
-  for (let cols = 1; cols <= gs.length; cols++) {
+  for (let cols = one ? gs.length : 1; cols <= gs.length; cols++) {
     const rows = []; for (let i = 0; i < gs.length; i += cols) rows.push(cells.slice(i, i + cols));
     const uw = Math.max(...rows.map(r => r.reduce((a, c) => a + c.w, 0) + (r.length - 1) * gx)), f = rows.map(r => Math.max(...r.map(c => c.f))), d = rows.map(r => Math.max(...r.map(c => c.d)));
     const fix = f.reduce((a, b) => a + b, 0) + (rows.length - 1) * gy, dig = d.reduce((a, b) => a + b, 0), u = Math.min(W / uw, H / (dig + fix)), k = Math.max(1, Math.min(maxStretch, (H / u - fix) / dig));
@@ -199,6 +202,7 @@ const setPath = (el, ch) => $$('path', el).forEach(p => p.setAttribute('d', GLYP
 const DIGIT = {
   svg: { make: ch => glyphSVG(ch), set: (el, ch) => setPath(el, ch) },
   neon: { make: ch => `<svg viewBox="-6 -6 72 112" preserveAspectRatio="none">${'<path/>'.repeat(4)}</svg>`, init: setPath, set: setPath },
+  ballon: { make: () => `<svg viewBox="-6 -6 72 112" preserveAspectRatio="none">${'<path/>'.repeat(4)}</svg>`, init: setPath, set(el, ch) { setPath(el, ch); if (!REDUCED && el.firstChild.animate) el.firstChild.animate([{ transform: 'scale(.86)' }, { transform: 'scale(1.05)', offset: .6 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); } },
   led: { make: () => `<svg viewBox="0 0 60 100" preserveAspectRatio="none">${Object.keys(SEGP).map(k => `<polygon data-k="${k}" points="${SEGP[k]}"/>`).join('')}</svg>`, init(el, ch) { this.set(el, ch); }, set: (el, ch) => $$('polygon', el).forEach(p => p.classList.toggle('on', SEG[ch].includes(p.dataset.k))) },
   flip: {
     make: ch => ['t', 'b', 't flap', 'b flap'].map(c => `<i class="half ${c}">${glyphSVG(ch)}</i>`).join(''),
@@ -221,7 +225,7 @@ function domStyle(kind, cell, extra = {}, stretch) {
         this.sig = sig;
         const L = layout(gs, root.clientWidth, root.clientHeight, cell, stretch);
         for (const v of ['u', 'dh', 'lh']) root.style.setProperty('--' + v, L[v] + 'px');
-        root.innerHTML = gs.map((g, i) => `<div class="g g-${g.k}" style="left:${L.pos[i].x}px;top:${L.pos[i].y}px;width:${L.pos[i].w}px;height:${L.pos[i].h}px">${extra.pre ? extra.pre(g) : ''}<div class="ds">${[...g.v].map(ch => `<span class="dg" data-v="${ch}">${DIGIT[kind].make(ch)}</span>`).join('')}</div>${g.label ? `<div class="lb">${g.label}</div>` : ''}</div>`).join('');
+        root.innerHTML = gs.map((g, i) => `<div class="g g-${g.k}" style="left:${L.pos[i].x}px;top:${L.pos[i].y}px;width:${L.pos[i].w}px;height:${L.pos[i].h}px">${extra.pre ? extra.pre(g) : ''}<div class="ds">${[...g.v].map(ch => `<span class="dg" data-v="${ch}">${DIGIT[kind].make(ch)}</span>`).join('')}</div>${g.label ? `<div class="lb">${g.label}</div>` : ''}</div>`).join('') + (extra.extra ? extra.extra() : '');
         if (DIGIT[kind].init) $$('.dg', root).forEach(el => DIGIT[kind].init(el, el.dataset.v));
       }
       gs.forEach((g, i) => {
@@ -249,6 +253,16 @@ function drawDigits(c, L, gs, color, lw = 15) {
   c.strokeStyle = c.fillStyle = color; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineCap = 'butt'; c.lineWidth = lw * L.u / 100;
   gs.forEach((g, i) => { const p = L.pos[i]; [...g.v].forEach((ch, j) => { const q = new Path2D(); q.addPath(P2D[ch], { a: L.u / 100, d: L.dh / 100, e: p.x + (j * (DW + DG) + .03) * L.u, f: p.y }); c.stroke(q); }); if (g.label) { c.font = cvFont(Math.max(14, L.u * .115)); c.fillText(g.label, p.x + p.w / 2, p.y + L.dh + L.lh * .55); } });
 }
+/* Fester Zufallswert je Schlüssel, 0 bis 1 */
+const HASH = {}; const hash = k => { if (HASH[k] !== undefined) return HASH[k]; let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); h ^= h >>> 13; h = Math.imul(h, 1540483477); return ((h ^ h >>> 15) >>> 0) / 4294967296; };
+/* Fläche teilen: a = Bild, b = Ziffern. Nebeneinander bei niedrigem Querformat oder auf Wunsch. */
+function zones(W, H, part, side) {
+  const p = W * .03, q = H * .03;
+  if (wideScreen() && (side || H < 330)) { const aw = Math.min(W * .24, H * .72); return { a: { x: p, y: q, w: aw, h: H - 2 * q }, b: { x: p * 1.8 + aw, y: q, w: W - aw - p * 2.8, h: H - 2 * q } }; }
+  const ah = H * part; return { a: { x: p, y: 0, w: W - 2 * p, h: ah }, b: { x: p, y: ah + q, w: W - 2 * p, h: H - ah - 2 * q } };
+}
+const DISCO = ['#ff5fa8', '#5fe0ff', '#ffd35f', '#b28cff'];
+const DOT = { 0: '01110100011000110001100011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '01110100010000100110000011000101110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110', 6: '01110100001000011110100011000101110', 7: '11111000010001000100010000100001000', 8: '01110100011000101110100011000101110', 9: '01110100011000101111000010000101110' };
 const STYLES = {
   flip: { name: 'Flipclock', ...domStyle('flip') },
   neon: { name: 'Neon', ...domStyle('neon') },
@@ -263,7 +277,7 @@ const STYLES = {
         const key = i + '-' + j; let D = m.dig[key];
         if (!D) D = m.dig[key] = { ch: null, p: Array.from({ length: n }, () => ({ x: R(-60, 120), y: R(-60, 160) })) };
         if (D.ch !== ch) { if (D.ch !== null) D.p.forEach(p => { p.x += R(-26, 26); p.y += R(-26, 26); }); D.ch = ch; }
-        const pts = points(ch, n), bx = L.pos[i].x + (j * (DW + DG) + .03) * L.dh, by = L.pos[i].y, s = L.u / 100, sy = L.dh / 100, e = 1 - Math.exp(-9 * dt);
+        const pts = points(ch, n), bx = L.pos[i].x + (j * (DW + DG) + .03) * L.u, by = L.pos[i].y, s = L.u / 100, sy = L.dh / 100, e = 1 - Math.exp(-9 * dt);
         D.p.forEach((p, q) => {
           p.x += (pts[q][0] - p.x) * e; p.y += (pts[q][1] - p.y) * e;
           const X = bx + p.x * s, Y = by + p.y * sy, z = R(.4, 1) * Math.max(3, L.u * .035), a = R(0, TAU);
@@ -288,6 +302,67 @@ const STYLES = {
       m.b.forEach(b => { b.y -= b.v * dt / H; if (b.y * H < y0) { b.y = 1 + Math.random() * .1; b.x = Math.random(); } c.beginPath(); c.arc(b.x * W + Math.sin(t * 3 + b.x * 40) * 3, b.y * H, b.r, 0, TAU); c.fillStyle = 'rgba(255,250,226,.62)'; c.fill(); });
       txt('#3a1c02'); c.restore();
       c.strokeStyle = 'rgba(255,248,222,.95)'; c.lineWidth = 3; c.beginPath(); for (let x = 0; x <= W; x += 8) c.lineTo(x, surf(x)); c.stroke();
+    })
+  },
+  ballon: {
+    name: 'Goldballons', ...domStyle('ballon', undefined, { extra: () => [[6, 13, 0, '#ff6f91'], [21, 17, 7, '#ffd166'], [44, 12, 3, '#7fe0d0'], [67, 15, 10, '#ff9e6d'], [86, 14, 5, '#ffd166'], [94, 18, 13, '#ff6f91']].map(([x, d, a, c]) => `<i class="bal" style="left:${x}%;--bc:${c};animation-duration:${d}s;animation-delay:-${a}s"></i>`).join('') })
+  },
+  hochhaus: {
+    /* Jede Ziffer besteht aus 5 x 7 erleuchteten Fenstern */
+    name: 'Hochhaus', ...canvasStyle((c, W, H, gs, st, t, dt, m) => {
+      const L = layout(gs, W * .92, H * .9, g => ({ w: g.v.length * 6 - 1, d: 7, f: g.label ? 2 : 0 }), 1.7, 3, .6, 2), cw = L.u, rh = L.dh, ox = W * .04, oy = H * .07;
+      const bands = []; gs.forEach((g, i) => { const p = L.pos[i]; let b = bands.find(q => q.y === p.y); if (!b) bands.push(b = { y: p.y, x: p.x, on: new Set(), end: 0 }); b.end = p.x + p.w; const c0 = Math.round((p.x - b.x) / cw); [...g.v].forEach((ch, j) => { for (let k = 0; k < 35; k++) if (DOT[ch][k] === '1') b.on.add((k / 5 | 0) + '_' + (c0 + j * 6 + k % 5)); }); });
+      const left = Math.max(0, ox + Math.min(...bands.map(b => b.x)) - cw * 1.6), right = Math.min(W, ox + Math.max(...bands.map(b => b.end)) + cw * 1.6), top = Math.max(4, oy + bands[0].y - rh * .7);
+      c.fillStyle = '#10182b'; c.fillRect(left, top, right - left, H - top); c.fillStyle = '#2c3957'; c.fillRect(left - 3, top - 4, right - left + 6, 6);
+      c.fillStyle = `rgba(255,70,60,${.35 + .65 * Math.max(0, Math.sin(t * 2.4))})`; [left + 8, right - 8].forEach(x => { c.beginPath(); c.arc(x, top - 7, 3.5, 0, TAU); c.fill(); });
+      m.a = m.a || {};
+      const win = (key, x, y, lit) => { const h = hash(key), goal = lit ? .9 + h * .1 : h > .93 ? .13 : 0; let a = m.a[key]; if (a === undefined) a = goal; a += (goal - a) * (1 - Math.exp(-dt * (5 + h * 14))); m.a[key] = a; const X = x + cw * .11, Y = y + rh * .1, w = cw * .78, hh = rh * .8; c.globalAlpha = 1; c.fillStyle = '#1b2540'; c.fillRect(X, Y, w, hh); if (a > .01) { c.globalAlpha = a; c.fillStyle = h > .6 ? '#ffe39a' : h > .25 ? '#ffd36b' : '#fff0c2'; c.fillRect(X, Y, w, hh); } };
+      bands.forEach((b, bi) => {
+        const x0 = ox + b.x, a = Math.ceil((left - x0) / cw + .1), z = Math.floor((right - x0) / cw - .1), y0 = oy + b.y;
+        for (let r = 0; r < 7; r++) for (let q = a; q < z; q++) win(bi + '_' + r + '_' + q, x0 + q * cw, y0 + r * rh, b.on.has(r + '_' + q));
+        if (bi === bands.length - 1) for (let r = 0, y = y0 + 7 * rh + 2.1 * cw; y < H; r++, y += rh) for (let q = a; q < z; q++) win('u' + r + '_' + q, x0 + q * cw, y, false);
+      });
+      c.globalAlpha = 1; c.fillStyle = '#ffe9b8'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = cvFont(Math.max(15, Math.min(cw * 1.3, 54)));
+      gs.forEach((g, i) => { if (g.label) c.fillText(g.label, ox + L.pos[i].x + L.pos[i].w / 2, oy + L.pos[i].y + 7 * rh + cw * 1.05); });
+    })
+  },
+  disco: {
+    name: 'Discokugel', ...canvasStyle((c, W, H, gs, st, t, dt, m) => {
+      const Z = zones(W, H, .4, false), a = Z.a, prog = st.party ? 1 : 1 - ((st.ms / 1000) % 60) / 60, r = Math.min(a.w * .42, a.h * .4), x = a.x + a.w / 2, y = a.y + r + (a.h - 2 * r) * prog, rot = t * (REDUCED ? .05 : .45);
+      const far = Math.hypot(W, H) * .62;
+      for (let i = 0; i < 44; i++) { const g = i * 2.39996 + rot * .5, d = far * Math.sqrt((i + 4) / 48), X = x + Math.cos(g) * d, Y = y + Math.sin(g) * d * .8, edge = Math.min(1, Math.max(0, Math.min(Y, H - Y) / 40)); if (!edge) continue; c.save(); c.translate(X, Y); c.rotate(g); c.globalAlpha = .2 * edge; c.fillStyle = DISCO[i % 4]; c.beginPath(); c.ellipse(0, 0, r * .16 + d * .03, r * .1 + d * .012, 0, 0, TAU); c.fill(); c.restore(); }
+      c.strokeStyle = '#cdbfe0'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, y - r); c.stroke();
+      c.fillStyle = '#1a1028'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+      const N = 13;
+      for (let i = 0; i < N; i++) {
+        const l0 = (i / N - .5) * Math.PI, l1 = ((i + .9) / N - .5) * Math.PI, lm = (l0 + l1) / 2, n = Math.max(5, Math.round(Math.cos(lm) * 30));
+        for (let j = 0; j < n; j++) {
+          const o0 = (j / n * TAU + rot) % TAU, o1 = o0 + .9 / n * TAU, om = (o0 + o1) / 2; if (Math.cos(o0) < 0 || Math.cos(o1) < 0) continue;
+          const nx = Math.cos(lm) * Math.sin(om), ny = Math.sin(lm), nz = Math.cos(lm) * Math.cos(om), lit = Math.max(0, nx * -.45 + ny * -.6 + nz * .66), h = hash(i + '_' + j), glint = !REDUCED && hash(i + '.' + j + '.' + Math.floor(t * 4 + h * 4)) > .94;
+          c.fillStyle = glint ? '#fff' : h > .72 ? DISCO[(h * 97 | 0) % 4] : `hsl(262 22% ${22 + lit * 62}%)`; c.globalAlpha = glint ? 1 : h > .72 ? .35 + lit * .65 : 1;
+          c.beginPath(); [[o0, l0], [o1, l0], [o1, l1], [o0, l1]].forEach(([o, l], q) => c[q ? 'lineTo' : 'moveTo'](x + r * Math.cos(l) * Math.sin(o), y + r * Math.sin(l))); c.fill();
+        }
+      }
+      c.globalAlpha = 1; const b = Z.b, L = layout(gs, b.w, b.h); c.save(); c.translate(b.x, b.y); drawDigits(c, L, gs, '#fff'); c.restore();
+    })
+  },
+  sanduhr: {
+    /* Eine Füllung läuft genau eine Minute, dann dreht sich das Glas */
+    name: 'Sanduhr', ...canvasStyle((c, W, H, gs, st, t, dt, m) => {
+      const Z = zones(W, H, .42, true), a = Z.a, sec = (st.ms / 1000) % 60, p = st.party ? 1 : 1 - sec / 60, h = Math.min(a.h * .47, a.w * .86), w = h * .56, nk = h * .035;
+      const turn = !st.party && !REDUCED && p < .017 ? Math.PI * (1 - (p / .017)) ** 2 : 0;
+      c.save(); c.translate(a.x + a.w / 2, a.y + a.h / 2); c.rotate(turn);
+      const glass = () => { c.beginPath(); c.moveTo(-w, -h * .9); c.bezierCurveTo(-w, -h * .35, -nk, -h * .3, -nk, 0); c.bezierCurveTo(-nk, h * .3, -w, h * .35, -w, h * .9); c.lineTo(w, h * .9); c.bezierCurveTo(w, h * .35, nk, h * .3, nk, 0); c.bezierCurveTo(nk, -h * .3, w, -h * .35, w, -h * .9); c.closePath(); };
+      glass(); c.fillStyle = 'rgba(226,255,246,.13)'; c.fill();
+      c.save(); glass(); c.clip(); c.fillStyle = '#ff9d5c';
+      const up = h * .78 * Math.pow(1 - p, .62), lo = h * .62 * Math.pow(p, .62), dip = Math.min(up * .3, h * .07) * Math.min(1, p * 8);
+      if (up > .5) { c.beginPath(); c.moveTo(-w, -up); c.quadraticCurveTo(0, -up + dip * 2, w, -up); c.lineTo(w, 0); c.lineTo(-w, 0); c.fill(); }
+      const peak = h * .9 - lo; c.fillStyle = '#ff8a47'; c.beginPath(); c.moveTo(-w, h * .9 - lo * .55); c.quadraticCurveTo(-w * .25, peak + lo * .06, 0, peak); c.quadraticCurveTo(w * .25, peak + lo * .06, w, h * .9 - lo * .55); c.lineTo(w, h); c.lineTo(-w, h); c.fill();
+      if (!st.party && !turn) { c.fillStyle = '#ffc08f'; c.fillRect(-nk * .32, -nk, nk * .64, peak + nk); if (!REDUCED) for (let i = 0; i < 26; i++) { const k = (t * 1.6 + i / 26) % 1, s = hash('g' + i) - .5; c.fillRect(s * nk * 1.6 + s * k * k * w * .4, k * peak, 2, 2); } }
+      c.restore();
+      glass(); c.strokeStyle = 'rgba(236,255,250,.9)'; c.lineWidth = Math.max(2, h * .016); c.lineJoin = 'round'; c.stroke();
+      c.fillStyle = '#f4d9a6'; [-1, 1].forEach(s => c.fillRect(-w * 1.14, s > 0 ? h * .9 : -h, w * 2.28, h * .1)); c.restore();
+      const b = Z.b, L = layout(gs, b.w, b.h); c.save(); c.translate(b.x, b.y); drawDigits(c, L, gs, '#fff3dc'); c.restore();
     })
   },
   led: { name: 'Digital', ...domStyle('led') },
@@ -315,7 +390,7 @@ const STYLES = {
   },
   mega: { name: 'Sekunden', ...domStyle('svg'), groups(st) { const p = st.total.toLocaleString('de-DE').split('.'); return p.map((v, i) => ({ k: 'x' + (p.length - i), v, label: i === p.length - 1 ? (st.total === 1 ? 'Sekunde' : 'Sekunden') : '' })); } }
 };
-const ORDER = ['flip', 'neon', 'funken', 'sekt', 'led', 'ringe', 'uhr', 'mega'];
+const ORDER = ['flip', 'ballon', 'neon', 'funken', 'hochhaus', 'disco', 'sanduhr', 'sekt', 'led', 'ringe', 'uhr', 'mega'];
 function groupsFor(st, style, only) {
   if (st.party) return [{ k: 'y', v: String(st.next), label: 'Frohes neues Jahr!' }];
   if (only === 'tage') { const n = daysToEve(); if (n > 0) return [{ k: 'd', v: String(n), label: n === 1 ? 'Tag bis Silvester' : 'Tage bis Silvester' }]; }
@@ -349,6 +424,9 @@ function refreshText(st) {
   $$('[data-verkauf]').forEach(e => { const d = [29, 30, 31].some(x => wday(y, 11, x) === 0) ? 28 : 29; e.textContent = `${WD[wday(y, 11, d)]}, ${d}. Dezember`; });
 }
 
+/* Sofort und danach jede Minute, unabhängig von der Animation: kein Jahr muss von Hand gepflegt werden */
+refreshText(state()); setInterval(() => refreshText(state()), 60000);
+
 /* ---------- Hinweis ---------- */
 function toast(msg) { const t = $('.toast'); if (!t) return; t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); }
 async function copy(text) {
@@ -364,22 +442,26 @@ window.SC = { HOME, $, $$, now, state, phrase, daysToEve, copy, share, toast, st
 if (stage) {
   const cd = $('.cd', stage), only = stage.dataset.only, params = new URLSearchParams(location.search);
   const fw = new Fireworks($('.fx', stage)), picker = $('.picker', stage), sr = $('.sr', stage);
+  const setBox = $('.set', stage);
+  function openSet(on) { if (on === setBox.open) return; if (on) { menu.open = false; setBox.show(); } else setBox.close(); stage.classList.toggle('open', on); $$('[data-act=set]', stage).forEach(b => b.setAttribute('aria-expanded', on)); if (!on && setBox.contains(document.activeElement)) document.activeElement.blur(); }
+  const menu = $('.menu', stage);
   let id, style, lastTotal = null, lastParty = null, nextShot = 0, visible = true, lastMin = -1, last = performance.now(), partyT = 0;
 
   function setStyle(n, save) {
     if (!STYLES[n]) n = 'flip';
     id = n; style = STYLES[n]; stage.dataset.s = n; cd.innerHTML = ''; style.mount(cd); lastTotal = null;
-    if (picker) $$('button', picker).forEach(b => { const on = b.dataset.style === n; b.setAttribute('aria-pressed', on); if (on) picker.scrollTo({ left: b.offsetLeft - picker.clientWidth / 2 + b.offsetWidth / 2, behavior: save && !REDUCED ? 'smooth' : 'auto' }); });
+    $$('button', picker).forEach(b => b.setAttribute('aria-pressed', b.dataset.style === n));
     if (save) { store.set('design', n); const u = new URL(location); u.searchParams.set('design', n); u.searchParams.delete('test'); try { history.replaceState(null, '', u); } catch {} }
   }
   const IC = {
+    ballon: '<path d="M12 2.5c4 0 6.5 3 6.5 6.5S15 16 12 16s-6.5-3.5-6.5-7S8 2.5 12 2.5zM12 16c-2 2 2 3.5 0 5.5"/>', hochhaus: '<path d="M5 21.5V3h14v18.5M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M3 21.5h18"/>', disco: '<circle cx="12" cy="14" r="7.5"/><path d="M12 2v4.5M4.5 14h15M12 6.5c-4.5 4-4.5 11 0 15M12 6.5c4.5 4 4.5 11 0 15"/>', sanduhr: '<path d="M5 2.5h14M5 21.5h14M7 2.5c0 5 4 6 4 9.5s-4 4.5-4 9.5M17 2.5c0 5-4 6-4 9.5s4 4.5 4 9.5"/>',
     flip: '<rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/><path d="M3 12h8M13 12h8"/>', neon: '<path d="M14 2L5 14h6l-1 8 9-12h-6z"/>', funken: '<path d="M12 12v10M12 2v4M5 5l3 3M19 5l-3 3M3 11h4M17 11h4"/>', sekt: '<path d="M8 2h8l-1 10a3 3 0 0 1-6 0zM12 15v6M8.5 21.5h7M8.5 7h7"/>',
     led: '<path d="M8 3h8M8 12h8M8 21h8M6 5v5M18 5v5M6 14v5M18 14v5"/>', ringe: '<circle cx="12" cy="12" r="9" opacity=".4"/><path d="M12 3a9 9 0 0 1 9 9"/>', uhr: '<circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2.5"/>', mega: '<path d="M4 5l3-2v18M12 3h8l-5 8a5 5 0 1 1-4 8"/>' };
-  if (picker) picker.innerHTML = ORDER.map(k => `<button type="button" data-style="${k}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg><span>${STYLES[k].name}</span></button>`).join('');
-  setStyle(params.get('design') || stage.dataset.design || (picker && store.get('design')) || 'flip');
-  const cycle = d => picker && setStyle(ORDER[(ORDER.indexOf(id) + d + ORDER.length) % ORDER.length], true);
+  picker.innerHTML = ORDER.map(k => `<button type="button" data-style="${k}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg><span>${STYLES[k].name}</span></button>`).join('');
+  setStyle(params.get('design') || stage.dataset.design || store.get('design') || 'flip');
+  const cycle = d => { setStyle(ORDER[(ORDER.indexOf(id) + d + ORDER.length) % ORDER.length], true); toast(style.name); };
 
-  function startTest(sec) { testing = true; const n = Date.now(), y = new Date(n).getFullYear(); offset = new Date(y + 1, 0, 1).getTime() - sec * 1000 - n; lastParty = null; stage.scrollIntoView({ block: 'start' }); }
+  function startTest(sec) { openSet(false); testing = true; const n = Date.now(), y = new Date(n).getFullYear(); offset = new Date(y + 1, 0, 1).getTime() - sec * 1000 - n; lastParty = null; stage.scrollIntoView({ block: 'start' }); }
   function endTest() { testing = false; offset = syncOffset; lastParty = null; fw.q = []; }
   if (params.has('test')) startTest(Math.min(86400, Math.max(1, +params.get('test') || 10)));
 
@@ -406,7 +488,7 @@ if (stage) {
     if (st.total !== lastTotal || (style.live && visible)) {
       if (st.total !== lastTotal) {
         if (!st.party && st.total <= 10 && lastTotal !== null) { Snd.tick(st.total === 1); cd.classList.remove('pulse'); void cd.offsetWidth; cd.classList.add('pulse'); }
-        stage.classList.toggle('final', !st.party && st.total <= 10);
+        const fin = !st.party && st.total <= 10; stage.classList.toggle('final', fin); if (fin && setBox.open) openSet(false);
         lastTotal = st.total;
         const mi = Math.floor(st.total / 60); if (mi !== lastMin) { lastMin = mi; sr.textContent = st.party ? phrase(st) : 'Noch ' + phrase(st) + ' bis Neujahr'; stage.dataset.m = mi % 4; }
         refreshText(st);
@@ -418,7 +500,7 @@ if (stage) {
     if (visible || st.party) fw.step(dt);
   }
   nextShot = 2.5;
-  new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(stage);
+  new IntersectionObserver(e => { visible = e[0].isIntersecting; if (!visible && setBox.open) openSet(false); }).observe(stage);
   new ResizeObserver(() => { lastTotal = null; }).observe(cd);
   requestAnimationFrame(frame);
   syncClock(); document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncClock(); if (locked) wake(true); } });
@@ -435,8 +517,16 @@ if (stage) {
     try { if (!f) throw 0; await f.call(stage, { navigationUI: 'hide' }); } catch { stage.classList.add('pfs'); fsChanged(); if (!standalone) toast('Tipp: Als App installiert läuft der Countdown ganz ohne Browserleiste.'); }
   }
   document.addEventListener('fullscreenchange', fsChanged); document.addEventListener('webkitfullscreenchange', fsChanged);
-  function poke() { stage.classList.remove('idle'); clearTimeout(idle); if (isFs()) idle = setTimeout(() => stage.classList.add('idle'), 3500); }
-  stage.addEventListener('pointermove', poke); stage.addEventListener('focusin', poke);
+  /* Bedienung blendet sich nach 4 Sekunden ohne Eingabe aus, außer ein Menü ist offen */
+  const auto = () => isFs() || stage.dataset.size === 'full';
+  function poke() { stage.classList.remove('idle'); clearTimeout(idle); if (auto()) idle = setTimeout(() => setBox.open || menu.open ? poke() : stage.classList.add('idle'), 4000); }
+  let mx = -1, my = -1, woke = false;
+  stage.addEventListener('pointermove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; poke(); });
+  stage.addEventListener('focusin', poke); addEventListener('scroll', poke, { passive: true });
+  /* Der Tipp, der die Knöpfe zurückholt, soll nicht gleich einen auslösen */
+  stage.addEventListener('pointerdown', () => { woke = stage.classList.contains('idle'); poke(); }, true);
+  stage.addEventListener('click', e => { if (woke && e.target.closest('.dock,.bar,.party-ui')) { e.preventDefault(); e.stopPropagation(); } woke = false; }, true);
+  poke();
 
   /* PWA */
   const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
@@ -445,22 +535,23 @@ if (stage) {
   const install = async () => { if (prompt) { prompt.prompt(); await prompt.userChoice; prompt = null; } else { const d = $('#app-dialog'); if (d.showModal) d.showModal(); else toast('Im Browsermenü „Zum Startbildschirm“ wählen.'); } };
 
   const ACT = {
-    fs: toggleFs, app: install, test: () => startTest(10),
+    set: () => openSet(!setBox.open), fs: toggleFs, app: () => { openSet(false); install(); }, test: () => startTest(10),
     ton: b => { Snd.toggle(); $$('[data-act=ton]').forEach(x => { x.setAttribute('aria-pressed', Snd.on); const s = $('span', x); if (s) s.textContent = Snd.on ? 'Ton an' : 'Ton aus'; }); },
     share: () => { const st = state(); share(st.party ? `Frohes neues Jahr ${st.next}! 🎆` : `Noch ${phrase(st)} bis ${st.next}! 🎆`); },
     end: () => { if (testing) endTest(); else { hidden = true; document.body.classList.remove('party'); } }
   };
-  document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && ACT[b.dataset.act]) { e.preventDefault(); ACT[b.dataset.act](b); return; } const s = e.target.closest('[data-style]'); if (s) { setStyle(s.dataset.style, true); if (!picker || !picker.contains(s)) stage.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); } });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && ACT[b.dataset.act]) { e.preventDefault(); ACT[b.dataset.act](b); return; } const s = e.target.closest('[data-style]'); if (s) { setStyle(s.dataset.style, true); if (!picker.contains(s)) stage.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth' }); } });
 
   /* Tippen zündet eine Rakete, Wischen wechselt das Design */
   let down = null;
-  stage.addEventListener('pointerdown', e => { down = e.target.closest('button,a,details,dialog') ? null : { x: e.clientX, y: e.clientY }; });
+  stage.addEventListener('pointerdown', e => { if (setBox.open && !e.target.closest('.set,.dock')) { openSet(false); down = null; return; } down = e.target.closest('button,a,details,dialog') ? null : { x: e.clientX, y: e.clientY }; });
   stage.addEventListener('pointerup', e => {
     poke(); if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
     if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) return cycle(dx < 0 ? 1 : -1);
     if (Math.hypot(dx, dy) < 12) { const b = fw.cv.getBoundingClientRect(); fw.rocket(e.clientX - b.left, Math.max(20, e.clientY - b.top)); }
   });
   addEventListener('keydown', e => {
+    poke(); if (e.key === 'Escape' && setBox.open) return openSet(false);
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,textarea,select,dialog')) return;
     if (e.key === 'ArrowRight') cycle(1); else if (e.key === 'ArrowLeft') cycle(-1); else if (e.key === 'f') toggleFs(); else if (e.key === 'Escape' && stage.classList.contains('pfs')) toggleFs();
   });
